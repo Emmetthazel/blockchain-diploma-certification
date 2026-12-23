@@ -71,6 +71,11 @@ class RetryingJsonRpcProvider {
       res.on("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
         const status = res.statusCode ?? 0;
+        const retryAfterRaw = res.headers ? res.headers["retry-after"] : undefined;
+        const retryAfterSec =
+          typeof retryAfterRaw === "string" && /^[0-9]+$/.test(retryAfterRaw)
+            ? Number(retryAfterRaw)
+            : null;
         const retryableHttp =
           status === 408 ||
           status === 429 ||
@@ -83,7 +88,10 @@ class RetryingJsonRpcProvider {
           if (attempt + 1 >= this._maxRetries) {
             return callback(err);
           }
-          const delay = Math.min(1500 * 2 ** attempt, 25000);
+          const base = Math.min(1500 * 2 ** attempt, 30000);
+          const server = retryAfterSec != null ? Math.min(retryAfterSec * 1000, 120000) : null;
+          const jitter = Math.floor(Math.random() * 400);
+          const delay = (server ?? base) + jitter;
           void sleep(delay).then(() => this._sendOnce(payload, attempt + 1, callback));
         };
 
